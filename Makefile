@@ -126,6 +126,16 @@ mkfs/mkfs: mkfs/mkfs.c $K/fs.h $K/param.h
 .PRECIOUS: %.o
 
 UPROGS=\
+	$U/_test1\
+	$U/_test2\
+	$U/_test3\
+	$U/_test4\
+	$U/_childcount\
+	$U/_getsyscount\
+	$U/_getnumchild\
+	$U/_getppid\
+	$U/_getpid2\
+	$U/_hello\
 	$U/_cat\
 	$U/_echo\
 	$U/_forktest\

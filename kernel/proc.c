@@ -26,6 +26,8 @@ extern char trampoline[]; // trampoline.S
 // must be acquired before any p->lock.
 struct spinlock wait_lock;
 
+int quantum[4] = {2, 4, 8, 16}; // time quantum for each level of the MLFQ
+
 // Allocate a page for each process's kernel stack.
 // Map it high in memory, followed by an invalid
 // guard page.
@@ -146,6 +148,15 @@ found:
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
 
+  p->syscall_count = 0; // Initialize syscall count to 0
+
+  p->mlfqinfo.level = 0; // Initialize MLFQ level to 0
+  p->mlfqinfo.times_scheduled = 0; // Initialize times scheduled to 0
+  p->mlfqinfo.total_syscalls = 0; // Initialize total syscalls to 0
+  for(int i = 0; i < 4; i++) {
+    p->mlfqinfo.ticks[i] = 0; // Initialize ticks in each level to 0
+  }
+  p->ticks_in_current_queue = 0; // Initialize ticks in current queue to 0
   return p;
 }
 
@@ -302,6 +313,8 @@ kfork(void)
   np->state = RUNNABLE;
   release(&np->lock);
 
+  np->syscall_count = 0; // Initialize syscall count to 0 for the child process
+
   return pid;
 }
 
@@ -438,22 +451,40 @@ scheduler(void)
     intr_off();
 
     int found = 0;
-    for(p = proc; p < &proc[NPROC]; p++) {
-      acquire(&p->lock);
-      if(p->state == RUNNABLE) {
-        // Switch to chosen process.  It is the process's job
-        // to release its lock and then reacquire it
-        // before jumping back to us.
-        p->state = RUNNING;
-        c->proc = p;
-        swtch(&c->context, &p->context);
 
-        // Process is done running for now.
-        // It should have changed its p->state before coming back.
-        c->proc = 0;
-        found = 1;
+    // for(p = proc; p < &proc[NPROC]; p++) {
+    //   acquire(&p->lock);
+    //   if(p->state == RUNNABLE) {
+    //     // Switch to chosen process.  It is the process's job
+    //     // to release its lock and then reacquire it
+    //     // before jumping back to us.
+    //     p->state = RUNNING;
+    //     c->proc = p;
+    //     swtch(&c->context, &p->context);
+
+    //     // Process is done running for now.
+    //     // It should have changed its p->state before coming back.
+    //     c->proc = 0;
+    //     found = 1;
+    //   }
+    //   release(&p->lock);
+    // }
+
+
+
+    for(int level = 0; level < 4; level++){
+      for(p = proc; p < &proc[NPROC]; p++){
+        acquire(&p->lock);
+        if(p->state == RUNNABLE && p->mlfqinfo.level == level) {
+          p->mlfqinfo.times_scheduled++;
+          p->state = RUNNING;
+          c->proc = p;
+          switch(&c->context, &p->context);
+          c->proc = 0;
+          found = 1;
       }
       release(&p->lock);
+      }
     }
     if(found == 0) {
       // nothing to run; stop running on this core until an interrupt.
@@ -687,4 +718,31 @@ procdump(void)
     printf("%d %s %s", p->pid, state, p->name);
     printf("\n");
   }
+}
+int 
+countchild(struct proc *p){
+  int count = 0;
+  acquire(&wait_lock);
+  for(struct proc *po = proc; po < &proc[NPROC]; po++){
+    if(po->parent == p && po->state != ZOMBIE){
+      count++;
+    }
+  }
+  release(&wait_lock);
+  return count;
+}
+
+int 
+getchildsyscount(struct proc *p,int pid){
+struct proc *po;
+  acquire(&wait_lock);
+  for(po = proc; po < &proc[NPROC]; po++){
+    if(po->parent == p && po->pid == pid){
+      int count = po->syscall_count;
+      release(&wait_lock);
+      return count;
+    }
+  }
+  release(&wait_lock);
+  return -1; // No child with the given PID
 }

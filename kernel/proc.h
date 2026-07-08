@@ -79,12 +79,22 @@ struct trapframe {
   /* 280 */ uint64 t6;
 };
 
+struct mlfqinfo{
+  int level; // the level of the queue
+  int ticks[4]; // the number of ticks the process has been running in the current level
+  int times_scheduled; // the number of times the process has been scheduled
+  int total_syscalls; // the total number of system calls made by the process
+};
+
 enum procstate { UNUSED, USED, SLEEPING, RUNNABLE, RUNNING, ZOMBIE };
 
 // Per-process state
 struct proc {
   struct spinlock lock;
+  struct mlfqinfo mlfqinfo; // the mlfq information of the process
+  int ticks_in_current_queue; // the number of ticks the process has been running in the current queue
 
+  
   // p->lock must be held when using these:
   enum procstate state;        // Process state
   void *chan;                  // If non-zero, sleeping on chan
@@ -104,4 +114,5 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+  int syscall_count;           // Number of system calls made by this process  
 };

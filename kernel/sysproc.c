@@ -107,3 +107,49 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+uint64
+sys_hello(void)
+{
+  printf("Hello from kernel!\n");
+  return 0;
+}
+
+uint64
+sys_getpid2(void)
+{
+  return myproc()->pid;
+}
+extern struct spinlock wait_lock;
+uint64
+sys_getppid(void)
+{
+  struct proc *p = myproc();
+  acquire(&wait_lock);
+  if(p->parent) {
+    int ppid = p->parent->pid;
+    release(&wait_lock);
+    return ppid;
+  } else {
+    release(&wait_lock);
+    return -1; // No parent process
+  }
+}
+uint64
+sys_getnumchild(void){
+  return countchild(myproc());
+}
+uint64
+sys_getsyscount(void){
+  return myproc()->syscall_count;
+}
+uint64
+sys_getchildsyscount(void){
+  int pid;
+  argint(0, &pid);
+  return getchildsyscount(myproc(),pid);
+}
+
+uint64
+sys_getlevel(void){
+  return myproc()->mlfqinfo.level;
+}

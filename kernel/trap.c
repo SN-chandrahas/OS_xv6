@@ -6,9 +6,10 @@
 #include "proc.h"
 #include "defs.h"
 
+extern struct proc proc[NPROC];
 struct spinlock tickslock;
 uint ticks;
-
+int boost_counter = 0; // counter to track when to boost processes in MLFQ
 extern char trampoline[], uservec[];
 
 // in kernelvec.S, calls kerneltrap().
@@ -174,6 +175,35 @@ clockintr()
   // ask for the next timer interrupt. this also clears
   // the interrupt request. 1000000 is about a tenth
   // of a second.
+
+  boost_counter++; // increment boost counter on each clock interrupt
+
+  struct proc *p = myproc();
+  if(p!=0 && p->state == RUNNING){
+    int quantum[4]= {2, 4, 8, 16}; // time quantum for each level of the MLFQ
+    p->ticks_in_current_queue++; // increment ticks in current queue
+    p->mlfqinfo.ticks[p->mlfqinfo.level]++; // increment ticks in current level
+    if(p->ticks_in_current_queue >= quantum[p->mlfqinfo.level]){ // if time quantum is exhausted
+      if(p->mlfqinfo.level < 3){ // if not already in the lowest level
+        p->mlfqinfo.level++; // move to the next lower level
+      }
+      p->ticks_in_current_queue = 0; // reset ticks in current queue
+      yield(); // yield the CPU to allow other processes to run
+    }
+  }
+
+  if(boost_counter >= 128){
+    struct proc *pp;
+    for(pp = proc; pp < &proc[NPROC]; pp++){
+      acquire(&pp->lock);
+      if(pp->state == RUNNABLE){
+        pp->mlfqinfo.level = 0; // boost to the highest level
+        pp->ticks_in_current_queue = 0; // reset ticks in current queue
+      }
+      release(&pp->lock);
+    }
+    boost_counter = 0; // reset boost counter after boosting
+  }
   w_stimecmp(r_time() + 1000000);
 }
 
